@@ -23,7 +23,7 @@ def build_xhs_workflow(retrievers: Dict[str, Any], tavily_client: Any = None):
     workflow = StateGraph(SpoilState)
 
     # 不同节点模型配置
-    intent_llm = SiliconFlowLLM(model='deepseek-ai/DeepSeek-R1-Distill-Qwen-14B')
+    intent_llm = SiliconFlowLLM(model='deepseek-ai/DeepSeek-V3.2')
     refine_llm = SiliconFlowLLM(model='deepseek-ai/DeepSeek-V3.2')
     question_llm = SiliconFlowLLM(model='deepseek-ai/DeepSeek-V3.2')
     extend_query_llm = SiliconFlowLLM(model='deepseek-ai/DeepSeek-V3.2')
