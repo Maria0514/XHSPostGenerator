@@ -1,26 +1,24 @@
+﻿from __future__ import annotations
+
 from pathlib import Path
-from loguru import logger
+
 import spoil
+from loguru import logger
 
 
-def get_tianji_package_path():
-    """Get the root directory of the installed package."""
+def get_tianji_package_path() -> Path:
+    """Return repository root path for local runtime."""
     package_root = Path(spoil.__file__).parent.parent
-    for i in (".git", ".gitignore"):
-        if (package_root / i).exists():
-            break
-    else:
+    if not (package_root / ".gitignore").exists():
         package_root = Path.cwd()
 
-    if (
-        not (package_root / ".gitignore").exists()
-        or not (package_root / "spoil").exists()
-        or not (package_root / "run").exists()
-    ):
+    required = [".gitignore", "spoil", "run"]
+    if not all((package_root / item).exists() for item in required):
         raise FileNotFoundError(
-            "当前目录缺少 .gitignore 文件或 spoil 目录，可能不是根目录，请重新 `pip install -e .` 安装!"
+            "Repository root not found. Please run from project root or reinstall with `pip install -e .`."
         )
-    logger.info(f"初始化完毕,当前执行根目录为 {str(package_root)}")
+
+    logger.info("Initialized package root: {}", str(package_root))
     return package_root
 
 

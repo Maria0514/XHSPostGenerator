@@ -1,6 +1,4 @@
-"""
-小红书智能文案生成器 - 多 Agent 工作流系统
-"""
+﻿"""XHS copywriting LangGraph package."""
 
 from .workflow import build_xhs_workflow
 

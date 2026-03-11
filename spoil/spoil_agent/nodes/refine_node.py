@@ -1,6 +1,9 @@
-"""属性提取 Node"""
+﻿"""Scene attribute extraction node."""
+
+from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List
 
 try:
@@ -8,15 +11,20 @@ try:
 except Exception:  # pragma: no cover
     st = None
 
-from spoil.agents.metagpt_agents.utils.helper_func import (
-    extract_single_type_attributes_and_examples,
-    extract_attribute_descriptions,
-    has_empty_values,
-    is_number_in_types,
-)
 from ..config import SCENE_JSON
 from ..prompts import REFINE_PROMPT_TEMPLATE
 from ..spoilState import SpoilState
+from ..utils import (
+    extract_attribute_descriptions,
+    extract_single_type_attributes_and_examples,
+    has_empty_values,
+    is_number_in_types,
+)
+
+
+def _scene_id(scene_label: str) -> str:
+    match = re.search(r"\d+", scene_label or "")
+    return match.group(0) if match else ""
 
 
 def format_history(history: List[Dict[str, str]]) -> str:
@@ -24,20 +32,10 @@ def format_history(history: List[Dict[str, str]]) -> str:
 
 
 def _sanitize_json(text: str) -> str:
-    """清理 JSON 文本"""
-    return (
-        text.replace("```json", "")
-        .replace("```", "")
-        .replace("\"", '"')
-        .replace("“", '"')
-        .replace("”", '"')
-        .replace("，", ",")
-        .strip()
-    )
+    return text.replace("```json", "").replace("```", "").strip()
 
 
 def llm_invoke(prompt: str, llm: Any) -> str:
-    """调用 LLM"""
     if hasattr(llm, "invoke"):
         return llm.invoke(prompt)
     if hasattr(llm, "_call"):
@@ -45,43 +43,35 @@ def llm_invoke(prompt: str, llm: Any) -> str:
     return llm(prompt)
 
 
-def ensure_scene_attributes(scene_label: str, current: Dict[str, str]) -> Dict[str, str]:
-    """确保场景属性完整"""
-    if scene_label and current:
+def ensure_scene_attributes(scene_id: str, current: Dict[str, str]) -> Dict[str, str]:
+    if scene_id and current:
         return current
-    scene, attrs, _ = extract_single_type_attributes_and_examples(SCENE_JSON, scene_label)
+    _, attrs, _ = extract_single_type_attributes_and_examples(SCENE_JSON, scene_id)
     if not attrs:
         return current
     return {attr: current.get(attr, "") for attr in attrs}
 
 
 def refine_node(state: SpoilState, llm: Any):
-    """
-    属性提取节点：从用户输入中提取文案创作所需的属性
-    
-    Args:
-        state: 工作流状态
-        llm: 语言模型实例
-    
-    Returns:
-        更新后的状态字典，包含提取的属性和是否需要更多信息
-    """
-    scene_label_raw = state.get("scene_label", "").strip()
-    scene_label = scene_label_raw.split("：")[0]
-    
-    if not scene_label or scene_label == "None" or not scene_label.isdigit() or not is_number_in_types(
-        SCENE_JSON, int(scene_label)
+    scene_id = _scene_id(state.get("scene_label", "").strip())
+
+    if (
+        not scene_id
+        or scene_id == "None"
+        or not scene_id.isdigit()
+        or not is_number_in_types(SCENE_JSON, int(scene_id))
     ):
         if st is not None:
             try:
-                st.warning("此模型只支持回答关于小红书文案创作的事项，已调用 API 为你进行单轮回答。")
+                st.warning("当前仅支持小红书文案创作场景，已退化为单轮回答。")
             except Exception:
                 pass
         rsp = llm_invoke(state["user_input"], llm=llm)
-        return {"need_more_info": True, "final_answer": rsp if isinstance(rsp, str) else getattr(rsp, "content", str(rsp))}
+        text = rsp if isinstance(rsp, str) else getattr(rsp, "content", str(rsp))
+        return {"need_more_info": True, "final_answer": text}
 
-    base_attrs = ensure_scene_attributes(scene_label, state.get("scene_attributes", {}))
-    scene, _, example = extract_single_type_attributes_and_examples(SCENE_JSON, scene_label)
+    base_attrs = ensure_scene_attributes(scene_id, state.get("scene_attributes", {}))
+    scene, _, _ = extract_single_type_attributes_and_examples(SCENE_JSON, scene_id)
     desc = extract_attribute_descriptions(SCENE_JSON, base_attrs)
 
     refine_prompt = REFINE_PROMPT_TEMPLATE.format(
@@ -91,15 +81,17 @@ def refine_node(state: SpoilState, llm: Any):
         scene_attributes_description=desc,
     )
     refined_text = llm_invoke(refine_prompt, llm)
-    refined = refined_text if isinstance(refined_text, str) else getattr(refined_text, "content", "")
-    merged = base_attrs
-    
+    refined = (
+        refined_text if isinstance(refined_text, str) else getattr(refined_text, "content", "")
+    )
+
+    merged = dict(base_attrs)
     try:
         parsed = json.loads(_sanitize_json(refined))
-        merged = {**base_attrs, **parsed}
+        if isinstance(parsed, dict):
+            merged.update(parsed)
     except Exception:
-        merged = base_attrs
+        pass
 
-    # 如果属性有空值，标记需要更多信息，由 question_node 专门处理
     need_more_info = has_empty_values(merged)
     return {"scene_attributes": merged, "need_more_info": need_more_info}
